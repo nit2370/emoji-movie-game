@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎬 CineEmoji — Guess the Movie!</title>
+  <meta name="description" content="Multiplayer movie guessing game from emojis. Play with friends online!">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+</head>
+<body>
+  <!-- ═══ LANDING PAGE ═══ -->
+  <div id="landing" class="view active">
+    <div class="landing-bg"></div>
+    <div class="landing-content">
+      <div class="logo-wrapper">
+        <span class="logo-emoji">🎬</span>
+        <h1 class="logo-text">Cine<span class="accent">Emoji</span></h1>
+        <p class="tagline">Guess the movie from emojis — play with friends!</p>
+      </div>
+
+      <div class="card glass">
+        <div class="input-group">
+          <label for="playerName">Your Name</label>
+          <input type="text" id="playerName" placeholder="Enter your name..." maxlength="20" autocomplete="off">
+        </div>
+        <div class="input-group">
+          <label>Pick Your Avatar</label>
+          <div class="avatar-grid" id="avatarGrid">
+            <button class="avatar-btn selected" data-avatar="😎">😎</button>
+            <button class="avatar-btn" data-avatar="🤩">🤩</button>
+            <button class="avatar-btn" data-avatar="😈">😈</button>
+            <button class="avatar-btn" data-avatar="🦊">🦊</button>
+            <button class="avatar-btn" data-avatar="🐸">🐸</button>
+            <button class="avatar-btn" data-avatar="🦄">🦄</button>
+            <button class="avatar-btn" data-avatar="🐱">🐱</button>
+            <button class="avatar-btn" data-avatar="👻">👻</button>
+            <button class="avatar-btn" data-avatar="🤖">🤖</button>
+            <button class="avatar-btn" data-avatar="🎃">🎃</button>
+            <button class="avatar-btn" data-avatar="🐼">🐼</button>
+            <button class="avatar-btn" data-avatar="🦁">🦁</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="createBtn" class="btn btn-primary btn-lg">
+            <span class="btn-icon">🎮</span> Create Room
+          </button>
+          <button id="joinToggleBtn" class="btn btn-secondary btn-lg">
+            <span class="btn-icon">🔗</span> Join Room
+          </button>
+        </div>
+        <div id="joinSection" class="join-section hidden">
+          <div class="input-group">
+            <label for="roomCodeInput">Room Code</label>
+            <input type="text" id="roomCodeInput" placeholder="Enter 6-letter code..." maxlength="6" autocomplete="off" style="text-transform: uppercase; letter-spacing: 4px; text-align: center; font-size: 1.3rem;">
+          </div>
+          <button id="joinBtn" class="btn btn-accent btn-lg full-width">
+            <span class="btn-icon">🚀</span> Join Game
+          </button>
+        </div>
+      </div>
+      <p class="footer-text">Up to 50 players per room • Free to play</p>
+    </div>
+  </div>
+
+  <!-- ═══ LOBBY ═══ -->
+  <div id="lobby" class="view">
+    <div class="lobby-container">
+      <div class="lobby-header">
+        <h2>🎬 Game Lobby</h2>
+        <div class="room-code-display">
+          <span class="label">Room Code</span>
+          <span class="code" id="lobbyRoomCode">------</span>
+          <button class="btn btn-sm btn-copy" id="copyCodeBtn" title="Copy code">📋</button>
+        </div>
+      </div>
+
+      <div class="share-bar glass">
+        <span>🔗 Share this link with friends:</span>
+        <div class="share-link-row">
+          <input type="text" id="shareLink" readonly>
+          <button class="btn btn-accent btn-sm" id="copyLinkBtn">Copy Link</button>
+        </div>
+      </div>
+
+      <!-- Host Settings -->
+      <div id="hostSettings" class="settings-card glass">
+        <h3>⚙️ Game Settings</h3>
+        <div class="settings-row">
+          <label>Number of Rounds</label>
+          <div class="rounds-selector" id="roundsSelector">
+            <button class="round-opt" data-rounds="5">5</button>
+            <button class="round-opt" data-rounds="10">10</button>
+            <button class="round-opt selected" data-rounds="15">15</button>
+            <button class="round-opt" data-rounds="20">20</button>
+            <button class="round-opt" data-rounds="25">25</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <label>Time per Round</label>
+          <div class="rounds-selector" id="timerSelector">
+            <button class="round-opt" data-time="15">15s</button>
+            <button class="round-opt" data-time="20">20s</button>
+            <button class="round-opt selected" data-time="30">30s</button>
+            <button class="round-opt" data-time="45">45s</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="players-section">
+        <h3>👥 Players (<span id="playerCount">0</span>/50)</h3>
+        <div class="players-grid" id="playersGrid"></div>
+      </div>
+
+      <div id="hostControls" class="host-controls">
+        <button id="startGameBtn" class="btn btn-primary btn-xl pulse-btn">
+          🚀 Start Game
+        </button>
+      </div>
+      <div id="waitingMsg" class="waiting-msg hidden">
+        <div class="spinner"></div>
+        <span>Waiting for host to start the game...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ GAME ═══ -->
+  <div id="game" class="view">
+    <div class="game-layout">
+      <!-- Main Game Area -->
+      <div class="game-main">
+        <div class="game-topbar">
+          <div class="round-info">
+            Round <span id="currentRound">1</span> / <span id="totalRounds">10</span>
+          </div>
+          <div class="timer-container">
+            <div class="timer-ring" id="timerRing">
+              <svg viewBox="0 0 36 36">
+                <path class="timer-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                <path class="timer-fill" id="timerFill" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+              </svg>
+              <span class="timer-text" id="timerText">30</span>
+            </div>
+          </div>
+          <div class="guess-count">
+            <span id="guessedCount">0</span>/<span id="totalPlayersGame">0</span> guessed
+          </div>
+        </div>
+
+        <div class="emoji-display" id="emojiDisplay">
+          <div class="emoji-text" id="emojiText">🎬🍿</div>
+        </div>
+
+        <div class="hint-area" id="hintArea">
+          <div class="hint-badge hidden" id="hintBadge">
+            <span class="hint-icon">💡</span>
+            <span id="hintText"></span>
+          </div>
+        </div>
+
+        <div class="guess-area" id="guessArea">
+          <div class="guess-feedback" id="guessFeedback"></div>
+          <div class="guess-input-row">
+            <input type="text" id="guessInput" placeholder="Type your guess..." autocomplete="off" maxlength="60">
+            <button class="btn btn-accent" id="guessBtn">Guess</button>
+          </div>
+        </div>
+
+        <div class="correct-display hidden" id="correctDisplay">
+          <span class="correct-check">✅</span>
+          <span class="correct-text">You got it! +<span id="pointsEarned">0</span> pts</span>
+        </div>
+
+        <!-- Round End Overlay -->
+        <div class="round-end-overlay hidden" id="roundEndOverlay">
+          <div class="round-end-card glass">
+            <h3>⏰ Time's Up!</h3>
+            <div class="answer-reveal">
+              <span class="answer-emojis" id="answerEmojis"></span>
+              <span class="answer-text">The answer was: <strong id="answerText"></strong></span>
+            </div>
+            <p class="answer-stats" id="answerStats"></p>
+            <div class="next-round-timer">Next round in <span id="nextRoundCountdown">4</span>s...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar Leaderboard -->
+      <div class="game-sidebar">
+        <div class="leaderboard-card glass">
+          <h3>🏆 Leaderboard</h3>
+          <div class="leaderboard-list" id="leaderboardList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ GAME OVER ═══ -->
+  <div id="gameOver" class="view">
+    <div class="gameover-container">
+      <div class="confetti-container" id="confetti"></div>
+      <div class="trophy-section">
+        <div class="trophy-emoji">🏆</div>
+        <h2>Game Over!</h2>
+      </div>
+      <div class="podium">
+        <div class="podium-slot second" id="podium2">
+          <div class="podium-avatar"></div>
+          <div class="podium-name"></div>
+          <div class="podium-score"></div>
+          <div class="podium-bar">2nd</div>
+        </div>
+        <div class="podium-slot first" id="podium1">
+          <div class="podium-crown">👑</div>
+          <div class="podium-avatar"></div>
+          <div class="podium-name"></div>
+          <div class="podium-score"></div>
+          <div class="podium-bar">1st</div>
+        </div>
+        <div class="podium-slot third" id="podium3">
+          <div class="podium-avatar"></div>
+          <div class="podium-name"></div>
+          <div class="podium-score"></div>
+          <div class="podium-bar">3rd</div>
+        </div>
+      </div>
+      <div class="full-leaderboard glass" id="fullLeaderboard"></div>
+      <div id="gameOverControls" class="gameover-controls">
+        <button class="btn btn-primary btn-xl" id="playAgainBtn">🔄 Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
