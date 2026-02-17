@@ -42,6 +42,122 @@ function calculatePoints(elapsedMs, roundDuration) {
     return 40;
 }
 
+// ── Fuzzy Matching Engine ───────────────────────────────────
+function levenshteinDistance(a, b) {
+    if (a.length === 0) return b.length;
+    if (b.length === 0) return a.length;
+    const matrix = [];
+    for (let i = 0; i <= b.length; i++) matrix[i] = [i];
+    for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+    for (let i = 1; i <= b.length; i++) {
+        for (let j = 1; j <= a.length; j++) {
+            const cost = a[j - 1] === b[i - 1] ? 0 : 1;
+            matrix[i][j] = Math.min(
+                matrix[i - 1][j] + 1,       // deletion
+                matrix[i][j - 1] + 1,       // insertion
+                matrix[i - 1][j - 1] + cost // substitution
+            );
+        }
+    }
+    return matrix[b.length][a.length];
+}
+
+function normalize(str) {
+    return str.toLowerCase().trim().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ');
+}
+
+// Common filler words to ignore when matching
+const FILLER_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'is', 'it']);
+
+function getContentWords(str) {
+    return normalize(str).split(' ').filter(w => w.length > 0);
+}
+
+function getCoreWords(str) {
+    return getContentWords(str).filter(w => !FILLER_WORDS.has(w));
+}
+
+function stringSimilarity(a, b) {
+    const maxLen = Math.max(a.length, b.length);
+    if (maxLen === 0) return 1;
+    return 1 - (levenshteinDistance(a, b) / maxLen);
+}
+
+// Returns: { matchType: 'exact'|'close'|'partial'|'none', multiplier: 0-1 }
+function evaluateGuess(guess, answer) {
+    const normGuess = normalize(guess);
+    const normAnswer = normalize(answer);
+
+    // 1. Exact match
+    if (normGuess === normAnswer) {
+        return { matchType: 'exact', multiplier: 1.0 };
+    }
+
+    // 2. Full string similarity (catches typos like "teh lion knig" → "the lion king")
+    const fullSimilarity = stringSimilarity(normGuess, normAnswer);
+    if (fullSimilarity >= 0.80) {
+        return { matchType: 'close', multiplier: 1.0 };
+    }
+
+    // 3. Guess contains the full answer or answer contains guess (with min length)
+    if (normGuess.includes(normAnswer) || 
+        (normAnswer.includes(normGuess) && normGuess.length >= Math.min(4, normAnswer.length))) {
+        return { matchType: 'close', multiplier: 1.0 };
+    }
+
+    // 4. Word-level matching — core words (ignoring "the", "a", "of" etc.)
+    const guessWords = getCoreWords(guess);
+    const answerWords = getCoreWords(answer);
+
+    if (answerWords.length > 0) {
+        let matchedWords = 0;
+        const usedGuessWords = new Set();
+
+        for (const aw of answerWords) {
+            let bestMatch = 0;
+            let bestIdx = -1;
+            for (let i = 0; i < guessWords.length; i++) {
+                if (usedGuessWords.has(i)) continue;
+                const sim = stringSimilarity(guessWords[i], aw);
+                if (sim > bestMatch) {
+                    bestMatch = sim;
+                    bestIdx = i;
+                }
+            }
+            // Word matches if similarity ≥ 0.70 (tolerates typos per word)
+            if (bestMatch >= 0.70 && bestIdx !== -1) {
+                matchedWords++;
+                usedGuessWords.add(bestIdx);
+            }
+        }
+
+        const wordMatchRatio = matchedWords / answerWords.length;
+
+        // All core words matched (with typo tolerance per word) = full credit
+        if (wordMatchRatio >= 0.95) {
+            return { matchType: 'close', multiplier: 1.0 };
+        }
+        // Most core words matched = 75% credit
+        if (wordMatchRatio >= 0.60) {
+            return { matchType: 'partial', multiplier: 0.75 };
+        }
+        // Some core words matched = 50% credit
+        if (matchedWords >= 1 && wordMatchRatio >= 0.40) {
+            return { matchType: 'partial', multiplier: 0.50 };
+        }
+    }
+
+    // 5. Last resort: check if any long substring matches (for single-word movie names with typos)
+    if (normGuess.length >= 4 && normAnswer.length >= 4) {
+        const similarity = stringSimilarity(normGuess, normAnswer);
+        if (similarity >= 0.65) {
+            return { matchType: 'partial', multiplier: 0.50 };
+        }
+    }
+
+    return { matchType: 'none', multiplier: 0 };
+}
+
 function getRoomState(room) {
     const players = Array.from(room.players.values()).map(p => ({
         id: p.id,
@@ -152,48 +268,52 @@ io.on('connection', (socket) => {
         startNextRound(room);
     });
 
-    // ── SUBMIT GUESS ──────────────────────────────────────
+    // ── SUBMIT GUESS (Fuzzy + Partial) ───────────────────
     socket.on('submit-guess', ({ guess }) => {
         const room = rooms.get(socket.roomCode);
         if (!room || room.status !== 'playing' || !room.currentRound) return;
 
         const round = room.currentRound;
-        if (round.correctPlayers.includes(socket.id)) return; // Already guessed
+        if (round.correctPlayers.includes(socket.id)) return; // Already got full/partial credit
         if (round.ended) return;
 
         const player = room.players.get(socket.id);
         if (!player) return;
 
-        const normalizedGuess = guess.toLowerCase().trim().replace(/[^a-z0-9\s]/g, '');
-        const normalizedAnswer = round.movie.title.toLowerCase().trim().replace(/[^a-z0-9\s]/g, '');
+        const result = evaluateGuess(guess, round.movie.title);
 
-        // Check for correct answer (flexible matching)
-        const isCorrect = normalizedGuess === normalizedAnswer ||
-            normalizedAnswer.includes(normalizedGuess) && normalizedGuess.length >= Math.min(4, normalizedAnswer.length) ||
-            normalizedGuess.includes(normalizedAnswer);
+        if (result.matchType === 'none') {
+            socket.emit('guess-result', { correct: false, matchType: 'none' });
+            return;
+        }
 
-        if (isCorrect) {
-            const elapsed = Date.now() - round.startTime;
-            const points = calculatePoints(elapsed, room.settings.roundDuration * 1000);
-            player.score += points;
-            round.correctPlayers.push(socket.id);
+        const elapsed = Date.now() - round.startTime;
+        const basePoints = calculatePoints(elapsed, room.settings.roundDuration * 1000);
+        const points = Math.round(basePoints * result.multiplier);
 
-            socket.emit('guess-result', { correct: true, points, answer: round.movie.title });
-            io.to(room.code).emit('player-guessed', {
-                playerName: player.name,
-                playerId: socket.id,
-                points,
-                totalCorrect: round.correctPlayers.length,
-                totalPlayers: room.players.size
-            });
-            io.to(room.code).emit('room-update', getRoomState(room));
+        player.score += points;
+        round.correctPlayers.push(socket.id);
 
-            // If everyone guessed, end round early
-            if (round.correctPlayers.length === room.players.size) {
-                endRound(room);
-            }
-        } else {
-            socket.emit('guess-result', { correct: false });
+        socket.emit('guess-result', {
+            correct: true,
+            points,
+            matchType: result.matchType,
+            multiplier: result.multiplier,
+            answer: result.matchType === 'exact' || result.matchType === 'close' ? round.movie.title : null
+        });
+        io.to(room.code).emit('player-guessed', {
+            playerName: player.name,
+            playerId: socket.id,
+            points,
+            matchType: result.matchType,
+            totalCorrect: round.correctPlayers.length,
+            totalPlayers: room.players.size
+        });
+        io.to(room.code).emit('room-update', getRoomState(room));
+
+        // If everyone guessed, end round early
+        if (round.correctPlayers.length === room.players.size) {
+            endRound(room);
         }
     });
 

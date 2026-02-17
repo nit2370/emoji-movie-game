@@ -291,13 +291,32 @@ socket.on('hint-revealed', ({ genre, year, firstLetter, letterCount }) => {
     els.hintText.textContent = `${genre} • ${year} • Starts with "${firstLetter}" • ${letterCount} characters`;
 });
 
-socket.on('guess-result', ({ correct, points, answer }) => {
+socket.on('guess-result', ({ correct, points, matchType, multiplier, answer }) => {
     if (correct) {
         hasGuessedCorrectly = true;
         els.guessArea.classList.add('hidden');
         els.correctDisplay.classList.remove('hidden');
         els.pointsEarned.textContent = points;
-        showToast(`Correct! +${points} points 🎉`, 'success');
+
+        // Show different feedback based on match type
+        const matchLabels = {
+            exact: { icon: '🎯', text: 'Exact match!', toast: `🎯 Exact! +${points} points` },
+            close: { icon: '✅', text: 'Close enough!', toast: `✅ Close enough! +${points} points` },
+            partial: { icon: '🟡', text: `Partial match (${Math.round(multiplier * 100)}%)`, toast: `🟡 Partial match! +${points} points (${Math.round(multiplier * 100)}%)` }
+        };
+        const label = matchLabels[matchType] || matchLabels.exact;
+
+        // Update the correct display with match info
+        const checkEl = els.correctDisplay.querySelector('.correct-check');
+        const textEl = els.correctDisplay.querySelector('.correct-text');
+        checkEl.textContent = label.icon;
+        textEl.innerHTML = `${label.text} +<span id="pointsEarned">${points}</span> pts`;
+        if (matchType === 'partial') {
+            textEl.style.color = 'var(--accent3)';
+        } else {
+            textEl.style.color = 'var(--success)';
+        }
+        showToast(label.toast, 'success');
     } else {
         els.guessFeedback.textContent = '❌ Wrong guess, try again!';
         els.guessFeedback.className = 'guess-feedback wrong';
